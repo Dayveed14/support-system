@@ -1,77 +1,72 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { api, getToken, setToken } from "../lib/api";
+import { applyBranding } from "../lib/tenant";
 
 const AuthContext = createContext(null);
-const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:4000/api").replace(/\/$/, "");
 
-async function request(path, options = {}) {
-  const token = localStorage.getItem("supportdesk_token");
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.message || "Request failed. Please try again.");
-  return result.data;
-}
-
+// Session = the signed-in user, their organization (null for the platform owner) and its enabled modules
 export function AuthProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState(null);
+  const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
+  const applySession = useCallback((data) => {
+    if (data?.token) setToken(data.token);
+    const next = data ? { user: data.user, organization: data.organization, modules: data.modules || [] } : null;
+    setSession(next);
+    applyBranding(next?.organization);
+    return next;
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    const data = await api("/auth/me");
+    return applySession(data);
+  }, [applySession]);
+
   useEffect(() => {
-    const token = localStorage.getItem("supportdesk_token");
-    if (!token) {
+    if (!getToken()) {
       setAuthLoading(false);
       return;
     }
-    request("/auth/me")
-      .then(({ user }) => setCurrentUser(user))
-      .catch(() => {
-        localStorage.removeItem("supportdesk_token");
-        setCurrentUser(null);
-      })
+    refreshSession()
+      .catch(() => { setToken(null); applySession(null); })
       .finally(() => setAuthLoading(false));
-  }, []);
+  }, [refreshSession, applySession]);
 
-  const login = async (email, password) => {
+  const wrap = (fn) => async (...args) => {
     try {
-      const { user, token } = await request("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-      localStorage.setItem("supportdesk_token", token);
-      setCurrentUser(user);
-      return { success: true, user };
+      const next = applySession(await fn(...args));
+      return { success: true, user: next.user };
     } catch (error) {
       return { success: false, error: error.message };
     }
   };
 
-  const register = async (name, email, password) => {
-    try {
-      const { user, token } = await request("/auth/register", {
-        method: "POST",
-        body: JSON.stringify({ name, email, password }),
-      });
-      localStorage.setItem("supportdesk_token", token);
-      setCurrentUser(user);
-      return { success: true, user };
-    } catch (error) {
-      return { success: false, error: error.message };
-    }
-  };
+  const login = wrap((email, password) => api("/auth/login", { method: "POST", body: { email, password } }));
+  const register = wrap((organizationSlug, name, email, password) =>
+    api("/auth/register", { method: "POST", body: { organizationSlug, name, email, password } }));
+  const acceptInvitation = wrap((token, name, password) =>
+    api(`/auth/invitations/${token}/accept`, { method: "POST", body: { name, password } }));
 
   const logout = () => {
-    localStorage.removeItem("supportdesk_token");
-    setCurrentUser(null);
+    setToken(null);
+    applySession(null);
   };
 
+  const hasModule = (key) => Boolean(session?.modules?.includes(key));
+
   return (
-    <AuthContext.Provider value={{ currentUser, authLoading, login, register, logout }}>
+    <AuthContext.Provider value={{
+      currentUser: session?.user || null,
+      organization: session?.organization || null,
+      modules: session?.modules || [],
+      hasModule,
+      authLoading,
+      login,
+      register,
+      acceptInvitation,
+      logout,
+      refreshSession,
+    }}>
       {children}
     </AuthContext.Provider>
   );

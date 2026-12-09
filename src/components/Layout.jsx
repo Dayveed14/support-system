@@ -1,70 +1,72 @@
 import { useAuth } from "../context/AuthContext";
 import { useTickets } from "../context/TicketContext";
+import { BrandMark } from "./AuthShell";
 import "../styles/Layout.css";
+import "../styles/Admin.css";
+import { LayoutDashboard, Inbox, Ticket, UserCheck, SquarePen, Users, Settings, BarChart3, Plug, LogOut, UsersRound } from "lucide-react";
+
+// Navigation depends on the user's role and which modules their organization has
+function navItemsFor(user, tickets, hasModule) {
+  const openCount = tickets.filter((t) => t.status === "Open").length;
+  if (user.role === "requester") {
+    return [
+      { id: "dashboard", icon: LayoutDashboard, label: "Home" },
+      { id: "my-tickets", icon: Ticket, label: "My tickets", badge: tickets.filter((t) => t.requesterId === user.id && t.status === "Open").length },
+      { id: "new-ticket", icon: SquarePen, label: "New ticket" },
+    ];
+  }
+  if (user.role === "agent") {
+    return [
+      { id: "dashboard", icon: LayoutDashboard, label: "Home" },
+      { id: "all-tickets", icon: Inbox, label: "Queue", badge: openCount },
+      { id: "my-assigned", icon: UserCheck, label: "Assigned to me" },
+      { id: "new-ticket", icon: SquarePen, label: "New ticket" },
+    ];
+  }
+  return [
+    { id: "dashboard", icon: LayoutDashboard, label: "Dashboard" },
+    { id: "all-tickets", icon: Inbox, label: "All tickets", badge: openCount },
+    { id: "agents", icon: UsersRound, label: "Agents" },
+    { id: "users", icon: Users, label: "People", section: "Manage" },
+    { id: "settings", icon: Settings, label: "Settings" },
+    ...(hasModule("reports") ? [{ id: "reports", icon: BarChart3, label: "Reports", section: "Modules" }] : []),
+    ...(hasModule("integrations") ? [{ id: "integrations", icon: Plug, label: "Integrations", section: hasModule("reports") ? undefined : "Modules" }] : []),
+  ];
+}
 
 export default function Layout({ children, activePage, onNavigate, topbarTitle }) {
-  const { currentUser, logout } = useAuth();
+  const { currentUser, organization, hasModule, logout } = useAuth();
   const { tickets } = useTickets();
-
-  const openCount = tickets.filter((t) => t.status === "Open").length;
-
-  const customerNav = [
-    { id: "dashboard", icon: "🏠", label: "Home" },
-    { id: "my-tickets", icon: "🎫", label: "My Tickets", badge: tickets.filter(t => t.customerId === currentUser.id && t.status === "Open").length },
-    { id: "new-ticket", icon: "✏️", label: "New Ticket" },
-  ];
-
-  const agentNav = [
-    { id: "dashboard", icon: "🏠", label: "Home" },
-    { id: "all-tickets", icon: "🎫", label: "All Tickets", badge: openCount },
-    { id: "my-assigned", icon: "👤", label: "My Assigned" },
-  ];
-
-  const adminNav = [
-    { id: "dashboard", icon: "📊", label: "Dashboard" },
-    { id: "all-tickets", icon: "🎫", label: "All Tickets", badge: openCount },
-    { id: "agents", icon: "👥", label: "Agents" },
-  ];
-
-  const navItems =
-    currentUser.role === "admin" ? adminNav :
-    currentUser.role === "agent" ? agentNav : customerNav;
+  const navItems = navItemsFor(currentUser, tickets, hasModule);
 
   return (
     <div className="layout-root">
       <aside className="sidebar">
-        <div className="sidebar-logo">
-          <div className="sidebar-logo-icon">🎫</div>
-          <div className="sidebar-logo-text">SupportDesk</div>
-        </div>
+        <BrandMark organization={organization} size="sidebar" />
 
         <div className="sidebar-user">
           <div className="sidebar-avatar">{currentUser.avatar}</div>
           <div className="sidebar-user-info">
             <div className="sidebar-user-name">{currentUser.name}</div>
-            <div className="sidebar-user-role">{currentUser.role}</div>
+            <div className="sidebar-user-role">{currentUser.departmentName || currentUser.role}</div>
           </div>
         </div>
 
         <nav className="sidebar-nav">
-          <div className="sidebar-section-label">Navigation</div>
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              className={`sidebar-nav-item ${activePage === item.id ? "active" : ""}`}
-              onClick={() => onNavigate(item.id)}
-            >
-              <span className="nav-icon">{item.icon}</span>
-              {item.label}
-              {item.badge > 0 && <span className="sidebar-nav-badge">{item.badge}</span>}
-            </button>
+                    {navItems.map((item) => (
+            <div key={item.id}>
+              {item.section && <div className="sidebar-section-label" style={{ marginTop: 14 }}>{item.section}</div>}
+              <button className={`sidebar-nav-item ${activePage === item.id ? "active" : ""}`} onClick={() => onNavigate(item.id)}>
+                <span className="nav-icon"><item.icon size={19} strokeWidth={2.1} /></span>
+                {item.label}
+                {item.badge > 0 && <span className="sidebar-nav-badge">{item.badge}</span>}
+              </button>
+            </div>
           ))}
         </nav>
 
         <div className="sidebar-footer">
-          <button className="sidebar-logout-btn" onClick={logout}>
-            <span>🚪</span> Sign Out
-          </button>
+          <button className="sidebar-logout-btn" onClick={logout}><LogOut size={18} strokeWidth={2.1} /><span>Sign out</span></button>
         </div>
       </aside>
 
@@ -72,9 +74,7 @@ export default function Layout({ children, activePage, onNavigate, topbarTitle }
         <div className="main-topbar">
           <div className="topbar-title">{topbarTitle}</div>
           <div className="topbar-actions">
-            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
-              {new Date().toLocaleDateString("en-NG", { weekday: "long", month: "short", day: "numeric" })}
-            </span>
+            {new Date().toLocaleDateString("en-NG", { weekday: "long", day: "numeric", month: "long" })}
           </div>
         </div>
         <div className="main-content">{children}</div>

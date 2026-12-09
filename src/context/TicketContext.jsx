@@ -1,23 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { api } from "../lib/api";
 import { useAuth } from "./AuthContext";
 
 const TicketContext = createContext(null);
-const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:4000/api").replace(/\/$/, "");
-
-async function ticketRequest(path, options = {}) {
-  const token = localStorage.getItem("supportdesk_token");
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.message || "Could not load tickets.");
-  return result.data;
-}
 
 export function TicketProvider({ children }) {
   const { currentUser } = useAuth();
@@ -26,66 +11,66 @@ export function TicketProvider({ children }) {
   const [ticketsError, setTicketsError] = useState("");
   const [agents, setAgents] = useState([]);
 
+  const inOrg = Boolean(currentUser?.organizationId);
+  const isStaff = ["admin", "agent"].includes(currentUser?.role);
+
   const refreshTickets = useCallback(async () => {
-    if (!currentUser) {
+    if (!inOrg) {
       setTickets([]);
+      setAgents([]);
       return;
     }
     setTicketsLoading(true);
     setTicketsError("");
     try {
-      const data = await ticketRequest("/tickets");
+      const data = await api("/tickets");
       setTickets(data.tickets || []);
-      if (["admin", "agent"].includes(currentUser.role)) {
-        const agentData = await ticketRequest("/tickets/agents");
-        setAgents(agentData.agents || []);
-      } else {
-        setAgents([]);
-      }
+      setAgents(isStaff ? (await api("/tickets/agents")).agents || [] : []);
     } catch (error) {
       setTicketsError(error.message);
       setTickets([]);
     } finally {
       setTicketsLoading(false);
     }
-  }, [currentUser]);
+  }, [inOrg, isStaff]);
 
   useEffect(() => {
     refreshTickets();
-  }, [refreshTickets]);
+  }, [refreshTickets, currentUser?.id]);
+
+  // Replace one ticket in the list with the server's latest copy
+  const upsert = (ticket) => setTickets((previous) => {
+    const rest = previous.filter((item) => item.dbId !== ticket.dbId);
+    return [ticket, ...rest];
+  });
+
+  const reload = async (ticket) => {
+    try {
+      upsert((await api(`/tickets/${ticket.dbId}`)).ticket);
+    } catch (error) {
+      // An agent who hands a ticket back may no longer see it
+      if (error.status === 404) setTickets((previous) => previous.filter((item) => item.dbId !== ticket.dbId));
+      else throw error;
+    }
+  };
 
   const createTicket = async (data) => {
-    const result = await ticketRequest("/tickets", {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-    const ticket = result.ticket;
-    setTickets((previous) => [ticket, ...previous.filter((item) => item.id !== ticket.id)]);
+    const { ticket } = await api("/tickets", { method: "POST", body: data });
+    upsert(ticket);
     return ticket;
   };
 
-  const replyToTicket = async (ticket, message) => {
-    await ticketRequest(`/tickets/${ticket.dbId}/replies`, {
-      method: "POST",
-      body: JSON.stringify({ message }),
-    });
-    await refreshTickets();
+  const replyToTicket = async (ticket, message, isInternal = false) => {
+    await api(`/tickets/${ticket.dbId}/replies`, { method: "POST", body: { message, isInternal } });
+    await reload(ticket);
   };
 
   const updateTicketStatus = async (ticket, status) => {
-    await ticketRequest(`/tickets/${ticket.dbId}/status`, {
-      method: "PATCH",
-      body: JSON.stringify({ status }),
-    });
-    await refreshTickets();
+    upsert((await api(`/tickets/${ticket.dbId}/status`, { method: "PATCH", body: { status } })).ticket);
   };
 
   const assignTicket = async (ticket, agentId) => {
-    await ticketRequest(`/tickets/${ticket.dbId}/assignment`, {
-      method: "PATCH",
-      body: JSON.stringify({ agentId: agentId || null }),
-    });
-    await refreshTickets();
+    upsert((await api(`/tickets/${ticket.dbId}/assignment`, { method: "PATCH", body: { agentId: agentId ? Number(agentId) : null } })).ticket);
   };
 
   const getTicketById = (id) => tickets.find((ticket) => ticket.id === id);

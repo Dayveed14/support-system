@@ -1,34 +1,36 @@
 # SupportDesk
 
-SupportDesk frontend (React/Vite) and Express/MySQL backend.
+A helpdesk any organization can use: banks, SMEs, government agencies. React/Vite frontend; the API lives in [support-system-backend](https://github.com/Dayveed14/support-system-backend).
 
-## Run locally with XAMPP
+## What's in the app
 
-1. Start **MySQL** in XAMPP.
-2. Import `backend/database.sql` in phpMyAdmin. It creates the `supportdesk` database, users table, and tickets table. If the database already exists, import it again to create the new tickets table.
-3. In `backend`, copy `.env.example` to `.env` and set the XAMPP database credentials plus a strong `JWT_SECRET` (at least 32 characters).
-4. Run `npm install` and `npm run dev` inside `backend`.
-5. In the project root, copy `.env.example` to `.env`, set `VITE_API_URL=http://localhost:4000/api`, run `npm install`, then `npm run dev`.
-6. Open the Vite URL displayed in the terminal.
+- **Platform Console** (platform owner): onboard organizations, suspend them, switch modules on per organization.
+- **Branded sign-in** per organization: `https://your-app/?org=<slug>`, or `https://<slug>.<VITE_PLATFORM_DOMAIN>` with subdomains.
+- **Invitations**: admins invite agents, requesters and other admins by link. Optional public self sign-up per organization.
+- **Tickets**: per-organization numbering, categories that route to departments, internal staff notes, agents take or hand back tickets, requester replies reopen resolved tickets.
+- **Settings**: organization profile and brand colour/logo, departments, categories, priorities with SLA targets.
+- **Modules**: SLA watch, Reports, Integrations (API keys, signed webhooks).
 
-## Authentication and roles
+## Run locally
 
-Public registration always creates a `customer`. To give an account administrator access, first register that account, then run this in phpMyAdmin:
+1. Start the backend first (see its README): `npm run setup-db`, `npm run create-super-admin -- ...`, `npm run dev`.
+2. Here:
+   ```bash
+   cp .env.example .env        # VITE_API_URL=http://localhost:4000/api
+   npm install
+   npm run dev
+   ```
+3. Sign in as the platform owner, create an organization, and open the invite link it gives you.
 
-```sql
-USE supportdesk;
-UPDATE users SET role = 'admin' WHERE email = 'the-admin-email@example.com';
+## Code layout
+
+```
+src/
+  lib/api.js           single fetch helper (adds the token)
+  lib/tenant.js        org slug from subdomain or ?org=, applies brand colour
+  lib/format.js        dates, durations, useAction hook
+  context/             AuthContext (user + organization + modules), OrgContext (categories, priorities, departments), TicketContext
+  components/          pages: PlatformConsole, UsersPage, SettingsPage, ReportsPage, IntegrationsPage, dashboards, tickets
 ```
 
-Sign out and sign back in so the API issues a JWT containing the updated role. Admin users land on the Admin Dashboard after login.
-
-## Implemented endpoints
-
-- `GET /api/health` — health check
-- `POST /api/auth/register` — create customer account
-- `POST /api/auth/login` — authenticate and issue JWT
-- `GET /api/auth/me` — get authenticated account
-- `GET /api/tickets` — list tickets (customers see their own; admins see all; agents see assigned and unassigned tickets)
-- `POST /api/tickets` — create a ticket for the authenticated user
-
-Ticket creation and ticket listing are persisted in MySQL. Ticket replies, assignment changes, and status updates in the existing detail UI are not yet persisted by API.
+`vercel.json` already rewrites every path to `index.html`, so invite links (`/invite/<token>`) work on Vercel.

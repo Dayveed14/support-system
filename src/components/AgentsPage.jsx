@@ -1,81 +1,72 @@
+import { UsersRound } from "lucide-react";
 import { useTickets } from "../context/TicketContext";
-
 import { StatusBadge } from "./Badges";
 import "../styles/Dashboard.css";
+import "../styles/Admin.css";
 
+// The support team at a glance: each person's live workload, split by status
 export default function AgentsPage({ onSelectTicket }) {
   const { tickets, agents } = useTickets();
+  const busiest = Math.max(1, ...agents.map((a) => tickets.filter((t) => t.assignedAgentId === a.id && ["Open", "Pending"].includes(t.status)).length));
 
   return (
     <div>
-      <div style={{ marginBottom: 24 }}>
-        <div className="dashboard-greeting-title">Support Agents</div>
-        <div className="dashboard-greeting-sub" style={{ marginTop: 4 }}>Overview of all support agents and their ticket queues.</div>
+      <div className="page-head">
+        <div><div className="page-title">Agents</div><div className="page-sub">Who is working on what right now. Use this to spread the load before anyone is swamped.</div></div>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {agents.map((agent) => {
-          const agentTickets = tickets.filter((t) => t.assignedAgentId === agent.id);
-          const open = agentTickets.filter((t) => t.status === "Open").length;
-          const pending = agentTickets.filter((t) => t.status === "Pending").length;
-          const resolved = agentTickets.filter((t) => t.status === "Resolved" || t.status === "Closed").length;
-          const recent = [...agentTickets].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)).slice(0, 4);
+      {agents.length === 0 ? (
+        <div className="panel"><div className="empty-state">
+          <div className="empty-state-icon"><UsersRound size={24} /></div>
+          <div className="empty-state-title">No agents yet</div>
+          <div className="empty-state-text">Invite agents from People. They'll appear here with their workload.</div>
+        </div></div>
+      ) : (
+        <div className="agent-grid">
+          {agents.map((agent) => {
+            const mine = tickets.filter((t) => t.assignedAgentId === agent.id);
+            const open = mine.filter((t) => t.status === "Open").length;
+            const pending = mine.filter((t) => t.status === "Pending").length;
+            const done = mine.filter((t) => ["Resolved", "Closed"].includes(t.status)).length;
+            const active = mine.filter((t) => ["Open", "Pending"].includes(t.status))
+              .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)).slice(0, 3);
 
-          return (
-            <div key={agent.id} className="dashboard-card">
-              <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 16 }}>
-                <div style={{
-                  width: 48, height: 48, borderRadius: "50%",
-                  background: "var(--accent-glow)", border: "1px solid var(--accent)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontWeight: 700, color: "var(--accent)", fontSize: 14
-                }}>{agent.name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</div>
-                <div>
-                  <div style={{ fontFamily: "var(--font-display)", fontSize: 17, fontWeight: 700, color: "var(--text-primary)" }}>
-                    {agent.name}
+            return (
+              <div key={agent.id} className="panel agent-card">
+                <div className="person">
+                  <div className="person-avatar" style={{ width: 44, height: 44, fontSize: 14 }}>{agent.name.split(" ").map((p) => p[0]).join("").slice(0, 2)}</div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="person-name">{agent.name}</div>
+                    <div className="person-email">{agent.departmentName || "No department"}{agent.role === "admin" ? ", admin" : ""}</div>
                   </div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{agent.email}</div>
                 </div>
-                <div style={{ marginLeft: "auto", display: "flex", gap: 10 }}>
-                  {[
-                    { label: "Open", val: open, color: "var(--accent)" },
-                    { label: "Pending", val: pending, color: "var(--yellow)" },
-                    { label: "Resolved", val: resolved, color: "var(--green)" },
-                  ].map((s) => (
-                    <div key={s.label} style={{ textAlign: "center", padding: "8px 14px", background: "var(--surface-2)", borderRadius: "var(--radius-md)", border: "1px solid var(--border)" }}>
-                      <div style={{ fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 800, color: s.color }}>{s.val}</div>
-                      <div style={{ fontSize: 10, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>{s.label}</div>
+
+                <div className="agent-load">
+                  <div className="agent-load-track" title={`${open} open, ${pending} pending`}>
+                    <div style={{ width: `${(open / busiest) * 100}%`, background: "var(--open)" }} />
+                    <div style={{ width: `${(pending / busiest) * 100}%`, background: "var(--pending)" }} />
+                  </div>
+                  <div className="agent-load-legend">
+                    <span><i style={{ background: "var(--open)" }} />{open} open</span>
+                    <span><i style={{ background: "var(--pending)" }} />{pending} pending</span>
+                    <span><i style={{ background: "var(--resolved)" }} />{done} resolved</span>
+                  </div>
+                </div>
+
+                {active.length === 0 ? <div className="person-email">Nothing active right now.</div> : active.map((t) => (
+                  <div className="recent-ticket-item" key={t.id} role="button" tabIndex={0} onClick={() => onSelectTicket(t.id)} onKeyDown={(e) => e.key === "Enter" && onSelectTicket(t.id)}>
+                    <div className="recent-ticket-info">
+                      <div className="recent-ticket-id">{t.id}</div>
+                      <div className="recent-ticket-title">{t.title}</div>
                     </div>
-                  ))}
-                </div>
+                    <StatusBadge status={t.status} />
+                  </div>
+                ))}
               </div>
-
-              {recent.length > 0 && (
-                <>
-                  <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.8px", color: "var(--text-muted)", marginBottom: 8 }}>
-                    Recent Tickets
-                  </div>
-                  {recent.map((t) => (
-                    <div className="recent-ticket-item" key={t.id} onClick={() => onSelectTicket(t.id)}>
-                      <div className="recent-ticket-info">
-                        <div className="recent-ticket-id">{t.id}</div>
-                        <div className="recent-ticket-title">{t.title}</div>
-                        <div className="recent-ticket-meta">{t.customerName}</div>
-                      </div>
-                      <StatusBadge status={t.status} />
-                    </div>
-                  ))}
-                </>
-              )}
-
-              {recent.length === 0 && (
-                <div style={{ color: "var(--text-muted)", fontSize: 13, paddingTop: 4 }}>No tickets assigned.</div>
-              )}
-            </div>
-          );
-        })}
-        {agents.length === 0 && <div className="dashboard-card" style={{ color: "var(--text-muted)" }}>No support agents have been registered yet. Promote a user to the agent role in MySQL to make them available here.</div>}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,83 +1,54 @@
+import { UserCheck, Inbox, Hourglass, CheckCircle2, ClipboardList, BellRing, PartyPopper } from "lucide-react";
 import { useTickets } from "../context/TicketContext";
 import { useAuth } from "../context/AuthContext";
-import { StatusBadge, PriorityBadge, formatDate } from "./Badges";
+import StatCard from "./StatCard";
+import SlaOverviewCard from "./SlaOverviewCard";
+import { TicketRow } from "./dashboardBits";
+import { greeting } from "../lib/format";
 import "../styles/Dashboard.css";
 
 export default function AgentDashboard({ onSelectTicket }) {
   const { tickets } = useTickets();
-  const { currentUser } = useAuth();
+  const { currentUser, hasModule } = useAuth();
 
-  const myAssigned = tickets.filter((t) => t.assignedAgentId === currentUser.id);
-  const open = myAssigned.filter((t) => t.status === "Open").length;
-  const pending = myAssigned.filter((t) => t.status === "Pending").length;
-  const resolved = myAssigned.filter((t) => t.status === "Resolved" || t.status === "Closed").length;
-  const unassigned = tickets.filter((t) => !t.assignedAgentId && t.status === "Open");
-
-  const recent = [...myAssigned].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)).slice(0, 5);
-
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const mine = tickets.filter((t) => t.assignedAgentId === currentUser.id);
+  const count = (...s) => mine.filter((t) => s.includes(t.status)).length;
+  const unassigned = tickets.filter((t) => !t.assignedAgentId && t.status === "Open")
+    .sort((a, b) => b.priorityLevel - a.priorityLevel || new Date(a.createdAt) - new Date(b.createdAt));
+  const recent = mine.filter((t) => ["Open", "Pending"].includes(t.status))
+    .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)).slice(0, 5);
 
   return (
     <div>
       <div className="dashboard-greeting">
-        <div className="dashboard-greeting-title">{greeting}, {currentUser.name.split(" ")[0]} 👋</div>
-        <div className="dashboard-greeting-sub">Here are your assigned tickets and queue.</div>
+        <div className="dashboard-greeting-title">{greeting()}, {currentUser.name.split(" ")[0]}</div>
+        <div className="dashboard-greeting-sub">
+          {unassigned.length ? `${unassigned.length} ${unassigned.length === 1 ? "ticket is" : "tickets are"} waiting for someone to pick ${unassigned.length === 1 ? "it" : "them"} up.` : "The queue is clear. Nice work."}
+        </div>
       </div>
 
       <div className="stats-grid">
-        {[
-          { label: "Assigned to Me", value: myAssigned.length, icon: "👤", color: "#4f7cff" },
-          { label: "Open", value: open, icon: "📬", color: "#e67e22" },
-          { label: "Pending", value: pending, icon: "⏳", color: "#f1c40f" },
-          { label: "Resolved", value: resolved, icon: "✅", color: "#2ecc71" },
-        ].map((s) => (
-          <div className="stat-card" key={s.label}>
-            <div className="stat-card-accent" style={{ background: s.color }} />
-            <div className="stat-card-icon">{s.icon}</div>
-            <div className="stat-card-value">{s.value}</div>
-            <div className="stat-card-label">{s.label}</div>
-          </div>
-        ))}
+        <StatCard icon={UserCheck} label="Assigned to you" value={mine.length} />
+        <StatCard icon={Inbox} label="Open" value={count("Open")} tone="var(--open)" />
+        <StatCard icon={Hourglass} label="Pending" value={count("Pending")} tone="var(--pending)" />
+        <StatCard icon={CheckCircle2} label="Resolved" value={count("Resolved", "Closed")} tone="var(--resolved)" />
       </div>
 
       <div className="dashboard-grid">
         <div className="dashboard-card">
-          <div className="section-title">📋 My Assigned Tickets</div>
-          {recent.length === 0 ? (
-            <div style={{ color: "var(--text-muted)", fontSize: 13, textAlign: "center", padding: "20px 0" }}>
-              No tickets assigned yet.
-            </div>
-          ) : recent.map((t) => (
-            <div className="recent-ticket-item" key={t.id} onClick={() => onSelectTicket(t.id)}>
-              <div className="recent-ticket-info">
-                <div className="recent-ticket-id">{t.id}</div>
-                <div className="recent-ticket-title">{t.title}</div>
-                <div className="recent-ticket-meta">{t.customerName} · {formatDate(t.updatedAt)}</div>
-              </div>
-              <StatusBadge status={t.status} />
-            </div>
-          ))}
+          <div className="section-title"><ClipboardList size={18} />Your active tickets</div>
+          {recent.length === 0
+            ? <div className="empty-state"><div className="empty-state-text">Nothing active. Take a ticket from the queue to get started.</div></div>
+            : recent.map((t) => <TicketRow key={t.id} ticket={t} onSelect={onSelectTicket} />)}
         </div>
-
         <div className="dashboard-card">
-          <div className="section-title">🔔 Unassigned Queue ({unassigned.length})</div>
-          {unassigned.length === 0 ? (
-            <div style={{ color: "var(--text-muted)", fontSize: 13, textAlign: "center", padding: "20px 0" }}>
-              Queue is clear 🎉
-            </div>
-          ) : unassigned.slice(0, 5).map((t) => (
-            <div className="recent-ticket-item" key={t.id} onClick={() => onSelectTicket(t.id)}>
-              <div className="recent-ticket-info">
-                <div className="recent-ticket-id">{t.id}</div>
-                <div className="recent-ticket-title">{t.title}</div>
-                <div className="recent-ticket-meta">{t.customerName}</div>
-              </div>
-              <PriorityBadge priority={t.priority} />
-            </div>
-          ))}
+          <div className="section-title"><BellRing size={18} />Waiting to be picked up</div>
+          {unassigned.length === 0
+            ? <div className="empty-state"><div className="empty-state-icon"><PartyPopper size={24} /></div><div className="empty-state-text">Every ticket has an owner.</div></div>
+            : unassigned.slice(0, 5).map((t) => <TicketRow key={t.id} ticket={t} onSelect={onSelectTicket} showStatus={false} />)}
         </div>
       </div>
+      {hasModule("sla") && <SlaOverviewCard onSelectTicket={onSelectTicket} />}
     </div>
   );
 }
